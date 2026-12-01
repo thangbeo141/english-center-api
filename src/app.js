@@ -21,7 +21,10 @@ const courseRoutes = require('./routes/courseRoutes');
 app.use('/api/courses', courseRoutes);
 
 const enrollmentRoutes = require('./routes/enrollmentRoutes');
-app.use('/api/enrollments', enrollmentRoutes); 
+app.use('/api/enrollments', enrollmentRoutes);
+
+const chatRoutes = require('./routes/chatRoutes');
+app.use('/api/chat', chatRoutes);
 
 // Health Check API
 app.get('/health', (req, res) => {
