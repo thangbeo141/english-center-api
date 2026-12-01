@@ -40,6 +40,12 @@ const askAgent = async (req, res) => {
         }
 
         const { userId, userRole } = resolveUserContext(req);
+        const rawHistory = Array.isArray(req.body?.history) ? req.body.history : [];
+        const sanitizedHistory = rawHistory
+            .filter((item) => item && (item.role === 'user' || item.role === 'assistant') && typeof item.content === 'string')
+            .slice(-6)
+            .map((item) => ({ role: item.role, content: item.content.slice(0, 1200) }));
+
         const aiServiceUrl = (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
         const internalKey = process.env.AI_INTERNAL_API_KEY || 'nextstep_secret_key_2026';
 
@@ -53,6 +59,7 @@ const askAgent = async (req, res) => {
                 message,
                 user_role: userRole,
                 user_id: userId,
+                history: sanitizedHistory,
             }),
             signal: AbortSignal.timeout(40000),
         });
