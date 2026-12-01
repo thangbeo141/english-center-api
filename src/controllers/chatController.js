@@ -4,24 +4,27 @@ const { successResponse, errorResponse } = require('../utils/response');
 const ALLOWED_ROLES = new Set(['guest', 'student', 'teacher', 'admin']);
 
 /**
- * Xác định vai trò người dùng một cách an toàn từ JWT nếu có đăng nhập;
- * nếu chưa đăng nhập hoặc token không hợp lệ thì mặc định là 'guest'.
+ * Xác định vai trò và userId một cách an toàn từ JWT nếu có đăng nhập;
+ * nếu chưa đăng nhập hoặc token không hợp lệ thì mặc định là { userId: null, userRole: 'guest' }.
  */
-const resolveUserRole = (req) => {
+const resolveUserContext = (req) => {
     const authHeader = req.header('Authorization');
     const token = authHeader && authHeader.split(' ')[1];
     if (!token || !process.env.JWT_SECRET) {
-        return 'guest';
+        return { userId: null, userRole: 'guest' };
     }
     try {
         const decoded = jwt.verify(token, process.env.JWT_SECRET);
         if (decoded && ALLOWED_ROLES.has(decoded.role)) {
-            return decoded.role;
+            return {
+                userId: Number.isInteger(decoded.id) ? decoded.id : null,
+                userRole: decoded.role,
+            };
         }
     } catch {
         // Token hết hạn hoặc không hợp lệ -> hạ quyền về guest
     }
-    return 'guest';
+    return { userId: null, userRole: 'guest' };
 };
 
 const askAgent = async (req, res) => {
@@ -36,7 +39,7 @@ const askAgent = async (req, res) => {
             return errorResponse(res, 400, 'Câu hỏi vượt quá giới hạn 500 ký tự.');
         }
 
-        const userRole = resolveUserRole(req);
+        const { userId, userRole } = resolveUserContext(req);
         const aiServiceUrl = (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
         const internalKey = process.env.AI_INTERNAL_API_KEY || 'nextstep_secret_key_2026';
 
@@ -49,6 +52,7 @@ const askAgent = async (req, res) => {
             body: JSON.stringify({
                 message,
                 user_role: userRole,
+                user_id: userId,
             }),
             signal: AbortSignal.timeout(40000),
         });
@@ -63,6 +67,7 @@ const askAgent = async (req, res) => {
         return successResponse(res, 200, 'Phản hồi từ Trợ lý AI NextStep', {
             reply: data.ai_response,
             isBlocked: Boolean(data.is_blocked),
+            pendingAction: data.pending_action || null,
             toolsUsed: data.tools_used || [],
             userRole: data.user_role || userRole,
             modelUsed: data.model_used || null,
