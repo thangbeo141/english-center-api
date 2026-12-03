@@ -153,4 +153,17 @@ const deleteMyMemory = async (req, res) => {
     }
 };
 
-module.exports = { askAgent, getMyMemories, clearMyMemories, deleteMyMemory };
+const warmupServices = async (req, res) => {
+    const { aiServiceUrl } = getAiConfig();
+    try {
+        await fetch(`${aiServiceUrl}/health`, {
+            method: 'GET',
+            signal: AbortSignal.timeout(8000),
+        });
+    } catch {
+        // Bỏ qua lỗi timeout khi server đang wake up từ sleep mode
+    }
+    return successResponse(res, 200, 'Warmup signal processed', { status: 'ready' });
+};
+
+module.exports = { askAgent, getMyMemories, clearMyMemories, deleteMyMemory, warmupServices };
