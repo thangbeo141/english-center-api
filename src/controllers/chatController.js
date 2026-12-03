@@ -3,6 +3,11 @@ const { successResponse, errorResponse } = require('../utils/response');
 
 const ALLOWED_ROLES = new Set(['guest', 'student', 'teacher', 'admin']);
 
+const getAiConfig = () => ({
+    aiServiceUrl: (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, ''),
+    internalKey: process.env.AI_INTERNAL_API_KEY || 'nextstep_secret_key_2026',
+});
+
 /**
  * Xác định vai trò và userId một cách an toàn từ JWT nếu có đăng nhập;
  * nếu chưa đăng nhập hoặc token không hợp lệ thì mặc định là { userId: null, userRole: 'guest' }.
@@ -46,8 +51,7 @@ const askAgent = async (req, res) => {
             .slice(-6)
             .map((item) => ({ role: item.role, content: item.content.slice(0, 1200) }));
 
-        const aiServiceUrl = (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').replace(/\/+$/, '');
-        const internalKey = process.env.AI_INTERNAL_API_KEY || 'nextstep_secret_key_2026';
+        const { aiServiceUrl, internalKey } = getAiConfig();
 
         const aiResponse = await fetch(`${aiServiceUrl}/api/chat/agent`, {
             method: 'POST',
@@ -75,6 +79,7 @@ const askAgent = async (req, res) => {
             reply: data.ai_response,
             isBlocked: Boolean(data.is_blocked),
             pendingAction: data.pending_action || null,
+            memoriesCount: data.memories_count || 0,
             toolsUsed: data.tools_used || [],
             userRole: data.user_role || userRole,
             modelUsed: data.model_used || null,
@@ -88,4 +93,64 @@ const askAgent = async (req, res) => {
     }
 };
 
-module.exports = { askAgent };
+const getMyMemories = async (req, res) => {
+    try {
+        const { aiServiceUrl, internalKey } = getAiConfig();
+        const response = await fetch(`${aiServiceUrl}/api/memory/${req.user.id}`, {
+            method: 'GET',
+            headers: { 'X-Internal-API-Key': internalKey },
+            signal: AbortSignal.timeout(15000),
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data) {
+            return errorResponse(res, 502, data?.detail || 'Không thể tải dữ liệu trí nhớ AI.');
+        }
+        return successResponse(res, 200, 'Lấy trí nhớ dài hạn thành công', data.memories || []);
+    } catch (error) {
+        console.error('Lỗi tải user memories:', error.message);
+        return errorResponse(res, 503, 'Không thể kết nối tới dịch vụ AI.');
+    }
+};
+
+const clearMyMemories = async (req, res) => {
+    try {
+        const { aiServiceUrl, internalKey } = getAiConfig();
+        const response = await fetch(`${aiServiceUrl}/api/memory/${req.user.id}`, {
+            method: 'DELETE',
+            headers: { 'X-Internal-API-Key': internalKey },
+            signal: AbortSignal.timeout(15000),
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data) {
+            return errorResponse(res, 502, data?.detail || 'Không thể xóa trí nhớ AI.');
+        }
+        return successResponse(res, 200, 'Đã xóa toàn bộ trí nhớ AI về bạn', {
+            deletedCount: data.deleted_count || 0,
+        });
+    } catch (error) {
+        console.error('Lỗi xóa user memories:', error.message);
+        return errorResponse(res, 503, 'Không thể kết nối tới dịch vụ AI.');
+    }
+};
+
+const deleteMyMemory = async (req, res) => {
+    try {
+        const { aiServiceUrl, internalKey } = getAiConfig();
+        const key = encodeURIComponent(req.params.key);
+        const response = await fetch(`${aiServiceUrl}/api/memory/${req.user.id}/${key}`, {
+            method: 'DELETE',
+            headers: { 'X-Internal-API-Key': internalKey },
+            signal: AbortSignal.timeout(15000),
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data) {
+            return errorResponse(res, 502, data?.detail || 'Không thể xóa mục trí nhớ.');
+        }
+        return successResponse(res, 200, 'Đã xóa mục trí nhớ', { deleted: Boolean(data.deleted) });
+    } catch (error) {
+        console.error('Lỗi xóa mục memory:', error.message);
+        return errorResponse(res, 503, 'Không thể kết nối tới dịch vụ AI.');
+    }
+};
+
+module.exports = { askAgent, getMyMemories, clearMyMemories, deleteMyMemory };
